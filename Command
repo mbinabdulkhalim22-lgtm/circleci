@@ -1,0 +1,297 @@
+description: Install the AWS CLI via Pip if not already installed.
+parameters:
+  binary_dir:
+    default: /usr/local/bin
+    description: >
+      The main aws program in the install directory is symbolically linked to
+      the file aws in the specified path. Defaults to /usr/local/bin
+    type: string
+  disable_aws_pager:
+    default: true
+    description: |
+      Set to false to skip forceful disabling of all AWS CLI output paging.
+    type: boolean
+  install_dir:
+    default: /usr/local/aws-cli
+    description: >
+      Specify the installation directory of AWS CLI. Defaults to
+      /usr/local/aws-cli
+    type: string
+  override_installed:
+    default: false
+    description: >
+      By default, if the AWS CLI is detected on the system, the install will be
+      skipped.
+
+      Enable this to override the installed version and install your specified
+      version.
+    type: boolean
+  use_brew:
+    default: false
+    description: >
+      Set to true if you want to use the Homebrew CLI to install the awscli.
+      Only compatible with the macOS executor. Defaults to false.
+
+      When using brew, only the brew version is available.
+    type: boolean
+  version:
+    default: latest
+    description: >
+      Select a specific version of the AWS v2 CLI. By default the latest version
+      will be used.
+
+      This value is ignored on Alpine, and the default version on the
+      repositories is installed.
+    type: string
+  when:
+    default: on_success
+    description: >
+      Allows script to run on a specific condition of a workflow.
+
+      The default is 'on_success', means the script will run only if all
+      previous steps were successful
+
+      'on_fail' means the script will run if any previous step fails
+
+      'always' means it will run regardless of the success or failure of
+      previous steps in the workflow
+    enum:
+      - on_success
+      - on_fail
+      - always
+    type: enum
+steps:
+  - run:
+      command: >-
+        #!/bin/bash
+
+        AWS_CLI_STR_AWS_CLI_VERSION="$(echo "${AWS_CLI_STR_AWS_CLI_VERSION}" |
+        circleci env subst)"
+
+        AWS_CLI_EVAL_INSTALL_DIR="$(eval echo "${AWS_CLI_EVAL_INSTALL_DIR}" |
+        circleci env subst)"
+
+        AWS_CLI_EVAL_BINARY_DIR="$(eval echo "${AWS_CLI_EVAL_BINARY_DIR}" |
+        circleci env subst)"
+
+
+        eval "$SCRIPT_UTILS"
+
+        detect_os
+
+        set_sudo
+
+
+        # Install per platform
+
+        if [ "$SYS_ENV_PLATFORM" = "linux" ] || [ "$SYS_ENV_PLATFORM" =
+        "linux_alpine" ]; then
+            eval "$SCRIPT_INSTALL_LINUX"
+        elif [ "$SYS_ENV_PLATFORM" = "windows" ]; then
+            eval "$SCRIPT_INSTALL_WINDOWS"
+        elif [ "$SYS_ENV_PLATFORM" = "macos" ]; then
+            eval "$SCRIPT_INSTALL_MACOS"
+        else
+            echo "This orb does not currently support your platform. If you believe it should, please consider opening an issue on the GitHub repository:"
+            echo "https://github.com/CircleCI-Public/aws-cli-orb/issues/new"
+            exit 1
+        fi
+
+
+        Toggle_Pager(){
+            # Toggle AWS Pager
+            if [ "$AWS_CLI_BOOL_DISABLE_PAGER" -eq 1 ]; then
+                if [ -z "${AWS_PAGER+x}" ]; then
+                    echo 'export AWS_PAGER=""' >>"$BASH_ENV"
+                    echo "AWS_PAGER is being set to the empty string to disable all output paging for AWS CLI commands."
+                    echo "You can set the 'disable-aws-pager' parameter to 'false' to disable this behavior."
+                fi
+            fi
+        }
+
+
+        if [ "$AWS_CLI_STR_AWS_CLI_VERSION" = "latest" ]; then
+            # shellcheck disable=SC3040
+            set +o pipefail
+            CLI_COMPARISON_VERSION="$(wget -q -O - https://api.github.com/repos/aws/aws-cli/tags | grep '"name":' | head -n 1 | awk -F'"' '{print $4}')"
+            echo "Latest is: $CLI_COMPARISON_VERSION"
+            set -o pipefail
+        else
+            CLI_COMPARISON_VERSION="$AWS_CLI_STR_AWS_CLI_VERSION"
+        fi
+
+
+        if ! command -v aws >/dev/null 2>&1; then
+            Install_AWS_CLI "${AWS_CLI_STR_AWS_CLI_VERSION}"
+        elif aws --version | awk '{print $2}' | grep
+        "${CLI_COMPARISON_VERSION}"; then
+            echo "AWS CLI version ${CLI_COMPARISON_VERSION} already installed. Skipping installation"
+            exit 0
+        elif [ "$AWS_CLI_BOOL_OVERRIDE" -eq 1 ]; then
+            Uninstall_AWS_CLI
+            Install_AWS_CLI "${AWS_CLI_STR_AWS_CLI_VERSION}"
+        else
+            echo "AWS CLI is already installed, skipping installation."
+            aws --version
+        fi
+
+
+        Toggle_Pager
+      environment:
+        AWS_CLI_BOOL_DISABLE_PAGER: <<parameters.disable_aws_pager>>
+        AWS_CLI_BOOL_OVERRIDE: <<parameters.override_installed>>
+        AWS_CLI_EVAL_BINARY_DIR: <<parameters.binary_dir>>
+        AWS_CLI_EVAL_INSTALL_DIR: <<parameters.install_dir>>
+        AWS_CLI_STR_AWS_CLI_VERSION: <<parameters.version>>
+        SCRIPT_INSTALL_LINUX: |-
+          #!/bin/sh
+          #shellcheck disable=SC1090
+          Install_AWS_CLI() {
+              echo "Installing AWS CLI v2"
+              cd /tmp || exit
+              if [ "$SYS_ENV_PLATFORM" = "linux_alpine" ]; then
+                  apk update && apk upgrade && apk add -U curl
+                  apk --no-cache add binutils
+                  apk --no-cache add libcurl
+                  apk --no-cache upgrade libcurl
+                  apk --no-cache add aws-cli
+              else
+                  if [ "$1" = "latest" ]; then
+                      version=""
+                  else
+                      version="-$1"
+                  fi
+
+                  PLATFORM=$(uname -m)
+                  curl -sSL "https://awscli.amazonaws.com/awscli-exe-linux-$PLATFORM$version.zip" -o "awscliv2.zip"
+                  unzip -q -o awscliv2.zip
+                  $SUDO ./aws/install -i "${AWS_CLI_EVAL_INSTALL_DIR}" -b "${AWS_CLI_EVAL_BINARY_DIR}"
+                  rm -r awscliv2.zip ./aws
+              fi
+          }
+
+          Uninstall_AWS_CLI() {
+              AWS_CLI_PATH=$(command -v aws)
+              echo "$AWS_CLI_PATH"
+              if [ -n "$AWS_CLI_PATH" ]; then
+                  EXISTING_AWS_VERSION=$(aws --version)
+                  echo "Uninstalling ${EXISTING_AWS_VERSION}"
+                  # shellcheck disable=SC2012
+                  if [ -L "$AWS_CLI_PATH" ]; then
+                      AWS_SYMLINK_PATH=$(ls -l "$AWS_CLI_PATH" | sed -e 's/.* -> //')
+                  fi
+                  $SUDO rm -rf "$AWS_CLI_PATH" "$AWS_SYMLINK_PATH" "$HOME/.aws/" "/usr/local/bin/aws" "/usr/local/bin/aws_completer" "/usr/local/aws-cli"
+              else
+                  echo "No AWS install found"
+              fi
+          }
+        SCRIPT_INSTALL_MACOS: |-
+          #!/bin/sh
+          Install_AWS_CLI() {
+              echo "Installing AWS CLI v$1"
+              if [ "$USE_BREW" -eq 1 ]; then
+                  HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_ASK=1 brew install "awscli"
+              else
+                  if [ "$(uname -m)" = "arm64" ]; then
+                      $SUDO softwareupdate --install-rosetta --agree-to-license || true
+                  fi
+                  if [ "$1" = "latest" ]; then
+                      pkg_url="https://awscli.amazonaws.com/AWSCLIV2.pkg"
+                  else
+                      pkg_url="https://awscli.amazonaws.com/AWSCLIV2-$1.pkg"
+                  fi
+                  curl -o /tmp/AWSCLIV2.pkg "$pkg_url"
+                  $SUDO installer -pkg /tmp/AWSCLIV2.pkg -target /
+                  rm /tmp/AWSCLIV2.pkg
+              fi
+          }
+
+          Uninstall_AWS_CLI() {
+              AWS_CLI_PATH=$(command -v aws)
+              echo "$AWS_CLI_PATH"
+              if [ -n "$AWS_CLI_PATH" ]; then
+                  EXISTING_AWS_VERSION=$(aws --version)
+                  echo "Uninstalling ${EXISTING_AWS_VERSION}"
+                  # shellcheck disable=SC2012
+                  if [ -L "$AWS_CLI_PATH" ]; then
+                      AWS_SYMLINK_PATH=$(ls -l "$AWS_CLI_PATH" | sed -e 's/.* -> //')
+                  fi
+                  $SUDO rm -rf "$AWS_CLI_PATH" "$AWS_SYMLINK_PATH" "$HOME/.aws/" "/usr/local/bin/aws" "/usr/local/bin/aws_completer" "/usr/local/aws-cli"
+              else
+                  echo "No AWS install found"
+              fi
+          }
+        SCRIPT_INSTALL_WINDOWS: |-
+          #!/bin/sh
+
+          Install_AWS_CLI(){
+              if [ "$1" = "latest" ]; then
+                  version=""
+              else
+                  version="$1"
+              fi
+              echo "Installing AWS CLI v2"
+              cd /tmp || exit
+
+              if ! command -v choco >/dev/null 2>&1; then
+                  echo "Chocolatey is required to install AWS"
+                  exit 1
+              fi
+              yes "Yes" | choco install -y awscli --version="$version"
+              echo "Installing AWS CLI version $version"
+              if echo "$1" | grep -e "^2\." -e "latest"; then
+                  echo "export PATH=\"\${PATH}:/c/Program Files/Amazon/AWSCLIV2\"" >> "$BASH_ENV"
+              else
+                  echo "export PATH=\"\${PATH}:/c/Program Files/Amazon/AWSCLI/bin\"" >>"$BASH_ENV"
+              fi
+          }
+
+          Uninstall_AWS_CLI() {
+              if ! command -v choco >/dev/null 2>&1; then
+                  echo "Chocolatey is required to uninstall AWS"
+                  exit 1
+              fi
+              choco uninstall awscli
+          }
+        SCRIPT_UTILS: |-
+          # shellcheck disable=SC2148
+          detect_os() { 
+            detected_platform="$(uname -s | tr '[:upper:]' '[:lower:]')"
+
+            case "$detected_platform" in
+              linux*)
+                  if grep "Alpine" /etc/issue >/dev/null 2>&1; then
+                      printf '%s\n' "Detected OS: Alpine Linux."
+                      SYS_ENV_PLATFORM=linux_alpine
+                  else
+                      printf '%s\n' "Detected OS: Linux."
+                      SYS_ENV_PLATFORM=linux
+                  fi  
+                ;;
+              darwin*)
+                printf '%s\n' "Detected OS: macOS."
+                SYS_ENV_PLATFORM=macos
+                ;;
+              msys*|cygwin*)
+                printf '%s\n' "Detected OS: Windows."
+                SYS_ENV_PLATFORM=windows
+                ;;
+              *)
+                printf '%s\n' "Unsupported OS: \"$detected_platform\"."
+                exit 1
+                ;;
+            esac
+
+            export SYS_ENV_PLATFORM
+          }
+
+          set_sudo(){
+              if [ "$SYS_ENV_PLATFORM" = "linux_alpine" ]; then
+                  if [ "$ID" = 0 ]; then export SUDO=""; else export SUDO="sudo"; fi
+              else
+                  if [ "$EUID" = 0 ]; then export SUDO=""; else export SUDO="sudo"; fi
+              fi
+          }
+        USE_BREW: <<parameters.use_brew>>
+      name: Install AWS CLI - <<parameters.version>>
+      when: <<parameters.when>>
