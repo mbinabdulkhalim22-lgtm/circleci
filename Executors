@@ -1,0 +1,11 @@
+description: |
+  A base Ubuntu Docker image built to run on CircleCI
+docker:
+  - image: cimg/base:<<parameters.tag>>
+parameters:
+  tag:
+    default: current
+    description: >
+      Select your version or any of the available tags here:
+      https://hub.docker.com/r/cimg/base.
+    type: string
