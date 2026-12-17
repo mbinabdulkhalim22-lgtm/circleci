@@ -1,0 +1,417 @@
+description: >
+  Installs aws-cli and then configure and store AWS credentials in
+
+  ~/.aws/credentials and ~/.aws/config.
+
+  If role_session_name and role_arn are provided, it will attempt to use OIDC
+  auth.
+parameters:
+  aws_access_key_id:
+    default: $AWS_ACCESS_KEY_ID
+    description: |
+      AWS access key. By default this will be set to the $AWS_ACCESS_KEY_ID.
+      If you don't have these variable in your context, update the value.
+    type: string
+  aws_secret_access_key:
+    default: $AWS_SECRET_ACCESS_KEY
+    description: |
+      AWS secret key. By default this will be set to the $AWS_SECRET_ACCESS_KEY.
+      If you don't have these variable in your context, update the value.
+    type: string
+  binary_dir:
+    default: /usr/local/bin
+    description: >
+      The main aws program in the install directory is symbolically linked to
+      the file aws in the specified path. Defaults to /usr/local/bin
+    type: string
+  configure_default_region:
+    default: true
+    description: >
+      Some AWS actions don't require a region; set this to false if you do not
+      want to store a default region in ~/.aws/config
+
+      Any AWS CLI command will default to this region if none is specified with
+      the --region CLI parameter.
+    type: boolean
+  configure_profile_region:
+    default: true
+    description: >
+      Boolean whether to configure the region for the custom (non-default)
+      profile. The specified region will be used for AWS CLI
+
+      commands executed under that specific profile using the --profile CLI
+      parameter.
+    type: boolean
+  disable_aws_install:
+    default: false
+    description: >
+      Set to true if you want to disable the AWS CLI install step. Default to
+      false.
+    type: boolean
+  disable_aws_pager:
+    default: true
+    description: |
+      Set to false to skip forceful disabling of all AWS CLI output paging.
+    type: boolean
+  install_dir:
+    default: /usr/local/aws-cli
+    description: >
+      Specify the installation directory of AWS CLI. Defaults to
+      /usr/local/aws-cli
+    type: string
+  oidc_token_version:
+    default: v2
+    description: >
+      OIDC token version used to assume role_arn. V3 adds the config source and
+      config ref
+
+      to the sub claim, so the role's trust policy can require that both the
+      checked-out code
+
+      and the pipeline config come from a protected branch. The role's trust
+      policy must match
+
+      the V3 sub format.
+    enum:
+      - v2
+      - v3
+    type: enum
+  override_installed:
+    default: false
+    description: >
+      By default, if the AWS CLI is detected on the system, the install will be
+      skipped.
+
+      Enable this to override the installed version and install your specified
+      version.
+    type: boolean
+  profile_name:
+    default: default
+    description: Profile name to be configured.
+    type: string
+  region:
+    default: ${AWS_DEFAULT_REGION}
+    description: |
+      AWS region to operate in
+      (defaults to env var of ${AWS_DEFAULT_REGION})
+    type: string
+  role_arn:
+    default: ''
+    description: |
+      The Amazon Resource Name (ARN) of the role that the caller is assuming.
+      Role ARN must be configured for web identity.
+    type: string
+  role_session_name:
+    default: ${CIRCLE_JOB}
+    description: An identifier for the assumed role session
+    type: string
+  session_duration:
+    default: '3600'
+    description: The duration of the session in seconds
+    type: string
+  set_aws_env_vars:
+    default: true
+    description: |
+      Write AWS keys generated from OIDC to a temporary file.
+      Set to false if generating keys for multiple profiles.
+      By default, the keys are written to $BASH_ENV.
+    type: boolean
+  use_brew:
+    default: false
+    description: >
+      Set to true if you want to use brew to install the awscli. Only compatible
+      with MacOs executor. Default to false.
+
+      When using brew, only the brew version is available.
+    type: boolean
+  version:
+    default: latest
+    description: >-
+      Select a specific version of the AWS v2 CLI. By default the latest version
+      will be used.
+    type: string
+  when:
+    default: on_success
+    description: >
+      Allows script to run on a specific condition of a workflow.
+
+      The default is 'on_success', means the script will run only if all
+      previous steps were successful
+
+      'on_fail' means the script will run if any previous step fails
+
+      'always' means it will run regardless of the success or failure of
+      previous steps in the workflow
+    enum:
+      - on_success
+      - on_fail
+      - always
+    type: enum
+steps:
+  - when:
+      condition:
+        not: <<parameters.disable_aws_install>>
+      steps:
+        - install:
+            binary_dir: <<parameters.binary_dir>>
+            disable_aws_pager: <<parameters.disable_aws_pager>>
+            install_dir: <<parameters.install_dir>>
+            override_installed: <<parameters.override_installed>>
+            use_brew: <<parameters.use_brew>>
+            version: <<parameters.version>>
+            when: <<parameters.when>>
+  - when:
+      condition:
+        and:
+          - <<parameters.role_session_name>>
+          - <<parameters.role_arn>>
+      steps:
+        - run:
+            command: >
+              #!/bin/bash
+
+              #shellcheck disable=SC1090
+
+
+              # Ensure variables are loaded from $BASH_ENV as required
+
+              touch "${BASH_ENV}"
+
+              . "${BASH_ENV}"
+
+
+              AWS_CLI_STR_ROLE_SESSION_NAME="$(echo
+              "${AWS_CLI_STR_ROLE_SESSION_NAME}" | circleci env subst)"
+
+              AWS_CLI_STR_ROLE_ARN="$(echo "${AWS_CLI_STR_ROLE_ARN}" | circleci
+              env subst)"
+
+              AWS_CLI_STR_PROFILE_NAME="$(echo "${AWS_CLI_STR_PROFILE_NAME}" |
+              circleci env subst)"
+
+              AWS_CLI_STR_REGION="$(echo "${AWS_CLI_STR_REGION}" | circleci env
+              subst)"
+
+              AWS_CLI_INT_SESSION_DURATION="$(echo
+              "${AWS_CLI_INT_SESSION_DURATION}" | circleci env subst)"
+
+              AWS_CLI_BOOL_SET_AWS_ENV_VARS="$(echo
+              "${AWS_CLI_BOOL_SET_AWS_ENV_VARS}" | circleci env subst)"
+
+
+              AWS_CLI_STR_ROLE_SESSION_NAME=$(printf '%s'
+              "${AWS_CLI_STR_ROLE_SESSION_NAME}" | tr -sC 'A-Za-z0-9=,.@_\-'
+              '-')
+
+              AWS_CLI_STR_ROLE_SESSION_NAME=$(echo
+              "${AWS_CLI_STR_ROLE_SESSION_NAME}" | cut -c -64)
+
+
+              if [ -z "${AWS_CLI_STR_ROLE_SESSION_NAME}" ]; then
+                  echo "Role session name is required"
+                  exit 1
+              fi
+
+
+              if [ "${AWS_CLI_STR_OIDC_TOKEN_VERSION}" = "v3" ]; then
+                  OIDC_TOKEN="${CIRCLE_OIDC_TOKEN_V3:-}"
+                  if [ -z "${OIDC_TOKEN}" ]; then
+                      for i in {1..3}; do
+                          echo "Attempt $i: Minting V3 OIDC token"
+                          OIDC_TOKEN=$(circleci run oidc get --v3 --claims "{\"aud\":\"${CIRCLE_ORGANIZATION_ID}\"}" || true)
+                          if [ -n "$OIDC_TOKEN" ] && [ ${#OIDC_TOKEN} -ge 4 ]; then
+                              echo "Successfully minted V3 OIDC token"
+                              break
+                          fi
+                          OIDC_TOKEN=""
+                          echo "Waiting 1 second before retry"
+                          sleep 1
+                      done
+
+                      if [ -z "${OIDC_TOKEN}" ]; then
+                          echo "Failed to obtain a V3 OIDC token after 3 attempts. V3 tokens are not issued for pipelines without a checkout source."
+                          exit 1
+                      fi
+                  fi
+              else
+                  echo "WARNING: Assuming role with a V2 OIDC token. Consider setting oidc_token_version to v3 and updating the role's trust policy to match the V3 sub claim. See https://circleci.com/docs/guides/permissions-authentication/openid-connect-tokens/"
+
+                  if [ -z "${CIRCLE_OIDC_TOKEN_V2}" ] || [ -z "${CIRCLE_OIDC_TOKEN}" ]; then
+                      TOKEN_SETUP_SUCCESS=false
+                      for i in {1..3}; do
+                          echo "Attempt $i: Minting OIDC tokens"
+                          CIRCLE_OIDC_TOKEN=$(circleci run oidc get --claims "{\"aud\":\"${CIRCLE_ORGANIZATION_ID}\"}")
+                          CIRCLE_OIDC_TOKEN_V2=$CIRCLE_OIDC_TOKEN
+                          if [ -n "$CIRCLE_OIDC_TOKEN" ] && [ ${#CIRCLE_OIDC_TOKEN} -ge 4 ]; then
+                              echo "Successfully set CIRCLE_OIDC_TOKEN"
+                              echo 'export CIRCLE_OIDC_TOKEN="'"$CIRCLE_OIDC_TOKEN"'"' >> "$BASH_ENV"
+                              echo 'export CIRCLE_OIDC_TOKEN_V2="'"$CIRCLE_OIDC_TOKEN_V2"'"' >> "$BASH_ENV"
+                              TOKEN_SETUP_SUCCESS=true
+                              source "$BASH_ENV"
+                              break
+                          fi
+                          echo "Waiting 1 second before retry"
+                          sleep 1
+                      done
+
+                      if [ "$TOKEN_SETUP_SUCCESS" = false ]; then
+                          echo "Failed to set CIRCLE_OIDC_TOKEN and CIRCLE_OIDC_TOKEN_V2 after 3 attempts. Please try rerunning the worklow."
+                          exit 1
+                      fi
+                  fi
+                  OIDC_TOKEN="${CIRCLE_OIDC_TOKEN_V2}"
+              fi
+
+
+              if [ ! "$(command -v aws)" ]; then
+                  echo "AWS CLI is not installed. Please run the setup or install command first."
+                  exit 1
+              fi
+
+
+              if [ -n "${AWS_CLI_STR_REGION}" ]; then
+                  set -- "$@" --region "${AWS_CLI_STR_REGION}"
+              fi
+
+
+              read -r AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN
+              \<<EOF
+
+              $(aws sts assume-role-with-web-identity \
+
+              --role-arn "${AWS_CLI_STR_ROLE_ARN}" \
+
+              --role-session-name "${AWS_CLI_STR_ROLE_SESSION_NAME}" \
+
+              --web-identity-token "${OIDC_TOKEN}" \
+
+              --duration-seconds "${AWS_CLI_INT_SESSION_DURATION}" \
+
+              "$@" \
+
+              --query 'Credentials.[AccessKeyId,SecretAccessKey,SessionToken]' \
+
+              --output text)
+
+              EOF
+
+
+              if [ -z "${AWS_ACCESS_KEY_ID}" ] || [ -z
+              "${AWS_SECRET_ACCESS_KEY}" ] || [ -z "${AWS_SESSION_TOKEN}" ];
+              then
+                  echo "Failed to assume role";
+                  exit 1
+              elif [ "${AWS_CLI_BOOL_SET_AWS_ENV_VARS}" = 1 ]; then
+                  {
+                      # These are the original aws variables, and will be used when no profile is passed.
+                      echo "export AWS_ACCESS_KEY_ID=\"${AWS_ACCESS_KEY_ID}\""
+                      echo "export AWS_SECRET_ACCESS_KEY=\"${AWS_SECRET_ACCESS_KEY}\""
+                      echo "export AWS_SESSION_TOKEN=\"${AWS_SESSION_TOKEN}\""
+                      # These are used for the configure script, which will use them to configure the profile
+                      echo "export AWS_CLI_STR_ACCESS_KEY_ID=\"${AWS_ACCESS_KEY_ID}\""
+                      echo "export AWS_CLI_STR_SECRET_ACCESS_KEY=\"${AWS_SECRET_ACCESS_KEY}\""
+                      echo "export AWS_CLI_STR_SESSION_TOKEN=\"${AWS_SESSION_TOKEN}\""
+                  }  >> "$BASH_ENV"
+
+                  echo "AWS keys successfully written to BASH_ENV"
+              else
+                  temp_file="/tmp/${AWS_CLI_STR_PROFILE_NAME}.keys"
+                  if [[ "$temp_file" == */* ]]; then
+                      temp_folder="${temp_file%/*}"
+                      mkdir -p "$temp_folder"
+                  fi
+                  touch "$temp_file"
+                  {
+                      echo "export AWS_CLI_STR_ACCESS_KEY_ID=\"${AWS_ACCESS_KEY_ID}\""
+                      echo "export AWS_CLI_STR_SECRET_ACCESS_KEY=\"${AWS_SECRET_ACCESS_KEY}\""
+                      echo "export AWS_CLI_STR_SESSION_TOKEN=\"${AWS_SESSION_TOKEN}\""
+                  }  >> "$temp_file"
+                  
+                  echo "AWS keys successfully written to ${AWS_CLI_STR_PROFILE_NAME}.keys"
+              fi
+            environment:
+              AWS_CLI_BOOL_SET_AWS_ENV_VARS: <<parameters.set_aws_env_vars>>
+              AWS_CLI_INT_SESSION_DURATION: <<parameters.session_duration>>
+              AWS_CLI_STR_OIDC_TOKEN_VERSION: <<parameters.oidc_token_version>>
+              AWS_CLI_STR_PROFILE_NAME: <<parameters.profile_name>>
+              AWS_CLI_STR_REGION: <<parameters.region>>
+              AWS_CLI_STR_ROLE_ARN: <<parameters.role_arn>>
+              AWS_CLI_STR_ROLE_SESSION_NAME: <<parameters.role_session_name>>
+            name: Assume Role with Web Identity
+            when: <<parameters.when>>
+  - run:
+      command: >
+        #!/bin/sh
+
+        #shellcheck disable=SC1090
+
+
+        # Ensure variables are loaded from $BASH_ENV as required
+
+        touch "${BASH_ENV}"
+
+        . "${BASH_ENV}"
+
+
+        if [ "$AWS_CLI_BOOL_SET_AWS_ENV_VARS" = 0 ]; then 
+            temp_file="/tmp/${AWS_CLI_STR_PROFILE_NAME}.keys"
+            . "$temp_file" 
+        fi
+
+
+        AWS_CLI_STR_ACCESS_KEY_ID="$(echo "$AWS_CLI_STR_ACCESS_KEY_ID" |
+        circleci env subst)"
+
+        AWS_CLI_STR_SECRET_ACCESS_KEY="$(echo "$AWS_CLI_STR_SECRET_ACCESS_KEY" |
+        circleci env subst)"
+
+        AWS_CLI_STR_SESSION_TOKEN="$(echo "$AWS_CLI_STR_SESSION_TOKEN" |
+        circleci env subst)"
+
+        AWS_CLI_STR_REGION="$(echo "$AWS_CLI_STR_REGION" | circleci env subst)"
+
+        AWS_CLI_STR_PROFILE_NAME="$(echo "$AWS_CLI_STR_PROFILE_NAME" | circleci
+        env subst)"
+
+        AWS_CLI_BOOL_SET_AWS_ENV_VARS="$(echo "$AWS_CLI_BOOL_SET_AWS_ENV_VARS" |
+        circleci env subst)"
+
+        AWS_CLI_STR_ROLE_ARN="$(echo "${AWS_CLI_STR_ROLE_ARN}" | circleci env
+        subst)"
+
+
+        aws configure set aws_access_key_id \
+            "$AWS_CLI_STR_ACCESS_KEY_ID" \
+            --profile "$AWS_CLI_STR_PROFILE_NAME"
+
+        aws configure set aws_secret_access_key \
+            "$AWS_CLI_STR_SECRET_ACCESS_KEY" \
+            --profile "$AWS_CLI_STR_PROFILE_NAME"
+
+        if [ -n "${AWS_CLI_STR_ROLE_ARN}" ]; then
+            aws configure set aws_session_token \
+                "${AWS_CLI_STR_SESSION_TOKEN}" \
+                --profile "$AWS_CLI_STR_PROFILE_NAME"
+        fi
+
+
+        if [ "$AWS_CLI_BOOL_CONFIG_DEFAULT_REGION" -eq "1" ]; then
+            aws configure set default.region "$AWS_CLI_STR_REGION"
+        fi
+
+
+        if [ "$AWS_CLI_BOOL_CONFIG_PROFILE_REGION" -eq "1" ]; then
+            aws configure set region "$AWS_CLI_STR_REGION" \
+                --profile "$AWS_CLI_STR_PROFILE_NAME"
+        fi
+      environment:
+        AWS_CLI_BOOL_CONFIG_DEFAULT_REGION: <<parameters.configure_default_region>>
+        AWS_CLI_BOOL_CONFIG_PROFILE_REGION: <<parameters.configure_profile_region>>
+        AWS_CLI_BOOL_SET_AWS_ENV_VARS: <<parameters.set_aws_env_vars>>
+        AWS_CLI_STR_ACCESS_KEY_ID: <<parameters.aws_access_key_id>>
+        AWS_CLI_STR_PROFILE_NAME: <<parameters.profile_name>>
+        AWS_CLI_STR_REGION: <<parameters.region>>
+        AWS_CLI_STR_ROLE_ARN: <<parameters.role_arn>>
+        AWS_CLI_STR_SECRET_ACCESS_KEY: <<parameters.aws_secret_access_key>>
+      name: Configure AWS Access Key ID
+      when: <<parameters.when>>
