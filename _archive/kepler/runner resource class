@@ -1,0 +1,6 @@
+jobs:
+  my-job:
+    machine: true
+    resource_class: <my-namespace>/<my-runner> # namespace/runner-name assigned during runner installation
+    steps:
+      - run: echo "Hello runner"
