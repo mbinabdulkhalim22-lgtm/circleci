@@ -1,0 +1,18 @@
+Use the resource_class key in your .circleci/config.yml to control the compute resources available to each job. Specifying the right resource class speeds up builds and reduces credit usage. Over-provisioned jobs cost more than necessary, and under-provisioned jobs run slowly or fail.
+
+Use resource classes to:
+
+Specify compute resource size (CPU and RAM) for running a job.
+
+Configure Self-Hosted Runners for use in your .circleci/config.yml file.
+
+Specify an execution environment.
+
+The most common usage is to specify CPU and RAM requirements for a job by configuring the resource_class key for an executor.
+  jobs:
+  my-job:
+    docker:
+      - image: cimg/base:2022.09 # specify a Docker image
+    resource_class: xlarge # sets CPU and RAM for this job
+    steps:
+      - run: echo "Hello World"
