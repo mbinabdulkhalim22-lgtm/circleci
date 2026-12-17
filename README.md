@@ -10,3 +10,7 @@ Pages flag images that need work with an HTML comment, which doesn't render on t
 | `<!-- TODO(screenshot): New — … -->` | A place that needs an image that doesn't exist yet. The text describes it |
 
 Find them all with `grep -rn "TODO(screenshot)" kepler/`. When you add or replace the image, delete the marker.
+curl -1sLf \
+  'https://packages.circleci.com/public/setup.deb.sh' \
+  | sudo -E bash
+  sudo apt install circleci
