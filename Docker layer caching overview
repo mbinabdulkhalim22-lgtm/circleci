@@ -1,0 +1,34 @@
+version: 2.1
+
+jobs:
+ build:
+    machine:
+      image: ubuntu-2404:current  # any available image
+      docker_layer_caching: true    # default - false
+
+    steps:
+      - checkoutversion: 2.1
+
+jobs:
+ build:
+    docker:
+      - image: cimg/base:2023.04
+
+    steps:
+      - checkout
+      - setup_remote_docker:
+          docker_layer_caching: trueversion: 2.1
+
+orbs:
+  browser-tools: circleci/browser-tools@1.2.3
+
+jobs:
+ build:
+    docker:
+      - image: cimg/node:17.2-browsers
+
+    steps:
+      - checkout
+      - setup_remote_docker:
+          docker_layer_caching: true # DLC will explicitly cache layers here and try to avoid rebuilding.
+      - run: docker build .circleci dlc purge --project <project-slug>
