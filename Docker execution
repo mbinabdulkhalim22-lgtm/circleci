@@ -15,3 +15,27 @@ jobs:
     resource_class: large.gen2
     steps:
       # ... steps for your job
+jobs:
+  build:
+    docker:
+    # Primary container image where all steps run.
+     - image: cimg/base:current
+    # Service container image on common network.
+     - image: cimg/mariadb:10.6
+
+    steps:
+      # command will execute in an Ubuntu-based container
+      # and can access MariaDB on localhost
+      - run: sleep 5 && nc -vz localhost 3306jobs:
+  build:
+    docker:
+     - image: alpine
+
+    working_directory: /mnt/ramdisk
+
+    steps:
+      - run: |
+          echo '#!/bin/sh' > run.sh
+          echo 'echo Hello world!' >> run.sh
+          chmod +x run.sh
+      - run: ./run.sh
